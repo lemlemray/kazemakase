@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>風まかせ ― 種は相手の風で根づく</title>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js"></script>
+<style>
+:root{--ink:#20301f;--paper:#f4f1de;--sky:#a8d8ea;--deep:#386641;--young:#6a994e;--soil:#bc6c25;--soil2:#dda15e;--p0:#386641;--p1:#bc4749;--muted:#6b705c;--line:#d3cfae}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;min-height:100svh;color:var(--ink);font-family:system-ui,"Hiragino Sans","Yu Gothic",sans-serif;background:linear-gradient(180deg,#a8d8ea 0%,#d9edf5 34%,#f4f1de 34.2%,#eef0d0 100%)}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(100deg,transparent 0 46px,rgba(255,255,255,.20) 46px 49px,transparent 49px 110px);animation:stream 7s linear infinite}
+@keyframes stream{to{transform:translateX(110px)}}
+#app{position:relative;width:min(560px,100%);margin:0 auto;padding:16px 14px 40px}
+h1{font-size:34px;margin:4px 0 2px;letter-spacing:.08em}
+.sub{color:var(--muted);margin:0 0 12px;line-height:1.7}
+.rule{background:rgba(255,255,255,.88);border:2px solid var(--deep);border-radius:14px;padding:13px 15px;line-height:1.85;font-size:15px}
+.rule b{color:var(--deep)}
+.panel{background:rgba(255,255,255,.88);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+button{font:inherit;cursor:pointer;min-height:50px;border-radius:10px;border:2px solid var(--ink);background:#fff;color:var(--ink);padding:10px 14px;font-weight:700}
+button.primary{background:var(--deep);color:#fff;border-color:var(--deep)}
+button:disabled{opacity:.4;cursor:not-allowed}
+.row{display:flex;gap:9px;flex-wrap:wrap}.row>*{flex:1}
+input{font:inherit;width:100%;min-height:50px;border:2px solid var(--ink);border-radius:10px;padding:10px;text-transform:uppercase;letter-spacing:.3em;text-align:center;background:#fff}
+#status{font-size:16px;line-height:1.8;min-height:3.2em}
+.scorebar{display:flex;justify-content:space-between;gap:10px;margin:10px 0}
+.score{flex:1;background:rgba(255,255,255,.9);border-radius:12px;padding:9px 12px;border-top:5px solid var(--p0)}
+.score.s1{border-top-color:var(--p1);text-align:right}
+.score b{font-size:27px}
+#boardWrap{position:relative}
+#board{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;background:#588157;padding:8px;border-radius:16px;box-shadow:0 14px 34px rgba(32,48,31,.25)}
+.cell{position:relative;aspect-ratio:1;border:none;border-radius:10px;background:#a7c957;min-height:0;padding:0;overflow:hidden}
+.cell.soil{background:radial-gradient(circle at 50% 50%,#dda15e 0 55%,#bc6c25 56% 100%)}
+.cell:disabled{opacity:1;cursor:default}
+.cell.pickable{box-shadow:inset 0 0 0 3px #fff,0 0 12px rgba(255,255,255,.8);animation:pulse 1.1s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:inset 0 0 0 3px #fff,0 0 22px rgba(255,255,255,1)}}
+.seed{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+.seed i{display:block;width:44%;height:44%;border-radius:50% 50% 50% 6px;transform:rotate(-45deg);animation:pop .35s cubic-bezier(.2,1.6,.4,1)}
+.seed.o0 i{background:#f2e8cf;border:3px solid var(--p0)}
+.seed.o1 i{background:#f2e8cf;border:3px solid var(--p1)}
+.seed.rooted i{border-radius:50%;background:#fefae0}
+.sprout{position:absolute;inset:0;display:grid;place-items:center;font-size:clamp(18px,6vw,30px);font-weight:900;color:var(--deep);pointer-events:none;animation:grow .6s cubic-bezier(.2,1.5,.4,1)}
+.sprout.o1{color:var(--p1)}
+@keyframes pop{from{transform:rotate(-45deg) scale(0)}}
+@keyframes grow{from{transform:scale(0) translateY(10px);opacity:0}}
+#windArrow{position:absolute;inset:0;display:none;place-items:center;font-size:110px;color:rgba(255,255,255,.92);text-shadow:0 4px 24px rgba(0,0,0,.3);pointer-events:none;z-index:3}
+#windArrow.show{display:grid;animation:blow .9s ease-out both}
+@keyframes blow{0%{opacity:0;transform:translateX(-24px) scale(.8)}25%{opacity:1}100%{opacity:0;transform:translateX(24px) scale(1.15)}}
+.windbtns{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
+.windbtns button{font-size:20px;padding:8px 4px}
+.windbtns button small{display:block;font-size:12px;font-weight:600}
+.windbtns button.sel{background:var(--young);color:#fff;border-color:var(--deep)}
+#log{font-size:13px;line-height:1.8;color:#44513f;max-height:9em;overflow:auto;margin:8px 0 0;padding-left:1.2em}
+#banner{position:fixed;inset:0;display:none;place-items:center;background:rgba(32,48,31,.45);z-index:20}
+#banner .card{background:#fff;border-radius:18px;padding:28px 34px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.3);animation:grow .5s both}
+#banner h2{margin:0 0 6px;font-size:32px}
+#soundBtn{position:fixed;right:12px;bottom:12px;z-index:30;width:52px;height:52px;border-radius:50%;background:#20301f;color:#fff;border:none;font-size:20px;min-height:52px}
+.legend{font-size:13px;color:var(--muted);line-height:1.8}
+.dot{display:inline-block;width:13px;height:13px;border-radius:50% 50% 50% 3px;transform:rotate(-45deg);background:#f2e8cf;vertical-align:-1px}
+.dot.a{border:3px solid var(--p0)}.dot.b{border:3px solid var(--p1)}
+.soilmark{display:inline-block;width:13px;height:13px;border-radius:50%;background:#bc6c25;vertical-align:-1px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<main id="app">
+<h1>風まかせ</h1>
+<p class="sub">種は相手の風で根づく ― 志向と環境が出会うところに、芽が出る。</p>
+<div class="rule">
+<b>あそび方（対戦）</b><br>
+1. 風の番の人が、風の向きを<b>ないしょ</b>に決めます。<br>
+2. 種の番の人が、種を1つ植えます。<br>
+3. 風が明かされ、畑の<b>すべての種が1マス流れます</b>。茶色い畑（真ん中の9マス）に止まった種は根づいて<b>2点</b>。外へ飛んだ種は消えます。<br>
+交代で12回植えたら終わり。残った種は1点。根づいた数の読み合いが勝負です。
+</div>
+
+<div class="panel" id="lobby">
+<div class="row">
+<button type="button" class="primary" id="soloBtn">1人で練習（コンピュータと）</button>
+</div>
+<div class="row" style="margin-top:9px">
+<button type="button" id="createBtn">部屋を作る</button>
+</div>
+<div class="row" style="margin-top:9px">
+<input id="roomInput" maxlength="4" placeholder="部屋コード4文字" aria-label="部屋コード">
+<button type="button" id="joinBtn">部屋に入る</button>
+</div>
+<p id="netStatus" class="legend">遠くの相手とは「部屋を作る」で出る4文字を伝え合ってください。</p>
+</div>
+
+<div class="panel" id="gamePanel" style="display:none">
+<div class="scorebar">
+<div class="score s0"><span id="name0">あなた</span><br><b id="score0">0</b>点</div>
+<div class="score s1"><span id="name1">相手</span><br><b id="score1">0</b>点</div>
+</div>
+<p id="status" aria-live="polite"></p>
+<div id="boardWrap">
+<div id="board" role="grid" aria-label="5かける5の畑"></div>
+<div id="windArrow" aria-hidden="true">→</div>
+</div>
+<p class="legend"><span class="dot a"></span> 緑の人の種　<span class="dot b"></span> 赤の人の種　<span class="soilmark"></span> 土のマス（止まると根づく）　根づくと「芽」の字が出ます</p>
+<div id="windArea" style="display:none">
+<p style="margin:6px 0"><b>風の向きを ないしょに選んでください</b>（種を植える人には見えません）</p>
+<div class="windbtns" id="windBtns">
+<button type="button" data-dir="U">↑<small>北へ</small></button>
+<button type="button" data-dir="D">↓<small>南へ</small></button>
+<button type="button" data-dir="L">←<small>西へ</small></button>
+<button type="button" data-dir="R">→<small>東へ</small></button>
+</div>
+<button type="button" class="primary" id="commitBtn" disabled>この風で決める（ないしょ）</button>
+</div>
+<div id="revealArea" style="display:none">
+<button type="button" class="primary" id="revealBtn" style="width:100%">風を明かして、吹かせる</button>
+</div>
+<ul id="log"></ul>
+<div class="row" style="margin-top:12px">
+<button type="button" id="rematchBtn" style="display:none">もう一度</button>
+<button type="button" id="quitBtn">やめて最初へ</button>
+</div>
+</div>
+<p class="legend">考え方：風は相手の種だけでなく、自分の種も流します。自分の種を畑へ運ぶ風は、相手の種も運んでしまうかもしれません。その読み合いが、このゲームの深さです。</p>
+</main>
+<div id="banner"><div class="card"><h2 id="bannerTitle"></h2><div id="bannerSub"></div></div></div>
+<div id="live" class="sr" aria-live="polite"></div>
+<button type="button" id="soundBtn" aria-label="効果音のオンとオフ">♪</button>
+
+<script>
+"use strict";
+/*CORE-BEGIN*/
+var KazeCore = (function(){
+  var SIZE = 5, TOTAL_TURNS = 12;
+  var SOIL = [[1,1],[2,1],[3,1],[1,2],[2,2],[3,2],[1,3],[2,3],[3,3]];
+  var DIRS = { U:[0,-1], D:[0,1], L:[-1,0], R:[1,0] };
+  function isSoil(x,y){ for(var i=0;i<SOIL.length;i++) if(SOIL[i][0]===x && SOIL[i][1]===y) return true; return false; }
+  function key(x,y){ return x + "," + y; }
+  function hashCommit(dir, salt){
+    var s = "kazemakase:" + dir + ":" + salt, h = 5381;
+    for(var i=0;i<s.length;i++){ h = ((h<<5) + h + s.charCodeAt(i)) >>> 0; }
+    return ("0000000" + h.toString(16)).slice(-8);
+  }
+  function verifyCommit(dir, salt, hash){ return hashCommit(dir, salt) === hash; }
+  function rootedSet(rooted){ var s = {}; (rooted||[]).forEach(function(r){ s[key(r.x,r.y)] = 1; }); return s; }
+  function applyWind(loose, rooted, dir){
+    var d = DIRS[dir]; if(!d) return null;
+    var rs = rootedSet(rooted);
+    var events = [], moved = [];
+    (loose||[]).forEach(function(seed){
+      var nx = seed.x + d[0], ny = seed.y + d[1];
+      if(nx < 0 || ny < 0 || nx >= SIZE || ny >= SIZE){ events.push({type:"lost", o:seed.o, x:seed.x, y:seed.y}); return; }
+      if(rs[key(nx,ny)]){ moved.push({x:seed.x, y:seed.y, o:seed.o, blocked:true}); events.push({type:"blocked", o:seed.o, x:seed.x, y:seed.y}); return; }
+      moved.push({x:nx, y:ny, o:seed.o}); events.push({type:"move", o:seed.o, x:nx, y:ny});
+    });
+    var newLoose = [], newRooted = (rooted||[]).map(function(r){ return {x:r.x, y:r.y, o:r.o}; });
+    moved.forEach(function(seed){
+      if(isSoil(seed.x, seed.y)){ newRooted.push({x:seed.x, y:seed.y, o:seed.o}); events.push({type:"root", o:seed.o, x:seed.x, y:seed.y}); }
+      else newLoose.push({x:seed.x, y:seed.y, o:seed.o});
+    });
+    return { loose:newLoose, rooted:newRooted, events:events };
+  }
+  function computeScores(loose, rooted, over){
+    var s = [0,0];
+    (rooted||[]).forEach(function(r){ s[r.o] += 2; });
+    if(over) (loose||[]).forEach(function(r){ s[r.o] += 1; });
+    return s;
+  }
+  function winner(loose, rooted){
+    var s = computeScores(loose, rooted, true);
+    return s[0] === s[1] ? -1 : (s[0] > s[1] ? 0 : 1);
+  }
+  function canPlant(loose, rooted, x, y){
+    if(x < 0 || y < 0 || x >= SIZE || y >= SIZE) return false;
+    var k = key(x,y);
+    if(rootedSet(rooted)[k]) return false;
+    for(var i=0;i<(loose||[]).length;i++) if(key(loose[i].x, loose[i].y) === k) return false;
+    return true;
+  }
+  function windValue(loose, rooted, dir, player){
+    var before = computeScores(loose, rooted, false);
+    var r = applyWind(loose, rooted, dir); if(!r) return -999;
+    var after = computeScores(r.loose, r.rooted, false);
+    var lostMine = 0, lostOpp = 0;
+    r.events.forEach(function(e){ if(e.type === "lost"){ if(e.o === player) lostMine++; else lostOpp++; } });
+    return (after[player] - before[player]) * 4 - (after[1-player] - before[1-player]) * 4 - lostMine * 2 + lostOpp * 2;
+  }
+  function chooseWind(loose, rooted, player, rng){
+    rng = rng || Math.random;
+    var best = null, bestV = -1e9;
+    ["U","D","L","R"].forEach(function(dir){
+      var v = windValue(loose, rooted, dir, player) + rng() * 0.6;
+      if(v > bestV){ bestV = v; best = dir; }
+    });
+    return best;
+  }
+  function plantValue(loose, rooted, x, y, planter){
+    var trial = (loose||[]).concat([{x:x, y:y, o:planter}]);
+    var vals = ["U","D","L","R"].map(function(dir){ return windValue(trial, rooted, dir, planter); });
+    var sum = vals.reduce(function(a,b){ return a+b; }, 0);
+    var soilBonus = 0;
+    SOIL.forEach(function(s){ var dist = Math.abs(s[0]-x) + Math.abs(s[1]-y); if(dist === 1) soilBonus += 1.2; });
+    return Math.min.apply(null, vals) + (sum / vals.length) * 0.5 + soilBonus;
+  }
+  function choosePlant(loose, rooted, planter, rng){
+    rng = rng || Math.random;
+    var best = null, bestV = -1e9;
+    for(var y=0;y<SIZE;y++) for(var x=0;x<SIZE;x++){
+      if(!canPlant(loose, rooted, x, y)) continue;
+      var v = plantValue(loose, rooted, x, y, planter) + rng() * 0.8;
+      if(v > bestV){ bestV = v; best = {x:x, y:y}; }
+    }
+    return best;
+  }
+  return { SIZE:SIZE, TOTAL_TURNS:TOTAL_TURNS, SOIL:SOIL, DIRS:DIRS, isSoil:isSoil, key:key,
+    hashCommit:hashCommit, verifyCommit:verifyCommit, applyWind:applyWind,
+    computeScores:computeScores, winner:winner, canPlant:canPlant,
+    windValue:windValue, chooseWind:chooseWind, choosePlant:choosePlant };
+})();
+if(typeof module !== "undefined" && module.exports) module.exports = KazeCore;
+/*CORE-END*/
+
+var $ = function(id){ return document.getElementById(id); };
+var C = KazeCore;
+var myPid = Math.random().toString(36).slice(2, 10);
+var clients = [], seenIds = {}, roomCode = "", isHost = false, started = false, joinTimer = null;
+var state = null, mySecret = null, selDir = null, soundOn = true, acCtx = null;
+
+function ac(){ if(!acCtx){ try{ acCtx = new (window.AudioContext || window.webkitAudioContext)(); }catch(e){} } if(acCtx && acCtx.state === "suspended") acCtx.resume(); return acCtx; }
+function tone(f, t, d, type, g){
+  if(!soundOn || !ac()) return;
+  var o = acCtx.createOscillator(), gn = acCtx.createGain(), now = acCtx.currentTime + (t||0);
+  o.type = type || "sine"; o.frequency.value = f;
+  gn.gain.setValueAtTime(g || 0.06, now); gn.gain.exponentialRampToValueAtTime(0.0001, now + (d || 0.2));
+  o.connect(gn); gn.connect(acCtx.destination); o.start(now); o.stop(now + (d || 0.2) + 0.05);
+}
+function sndPlant(){ tone(520, 0, 0.12, "triangle", 0.08); tone(760, 0.07, 0.14, "triangle", 0.06); }
+function sndRoot(){ [523, 659, 784, 1046].forEach(function(f, i){ tone(f, i * 0.09, 0.25, "sine", 0.07); }); }
+function sndLost(){ tone(340, 0, 0.3, "sine", 0.06); tone(220, 0.12, 0.35, "sine", 0.05); }
+function sndWind(){
+  if(!soundOn || !ac()) return;
+  var len = acCtx.sampleRate * 0.7, buf = acCtx.createBuffer(1, len, acCtx.sampleRate), ch = buf.getChannelData(0);
+  for(var i=0;i<len;i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  var src = acCtx.createBufferSource(); src.buffer = buf;
+  var fl = acCtx.createBiquadFilter(); fl.type = "bandpass"; fl.Q.value = 1.2;
+  fl.frequency.setValueAtTime(400, acCtx.currentTime); fl.frequency.linearRampToValueAtTime(1400, acCtx.currentTime + 0.45);
+  var gn = acCtx.createGain(); gn.gain.value = 0.12;
+  src.connect(fl); fl.connect(gn); gn.connect(acCtx.destination); src.start();
+}
+$("soundBtn").addEventListener("click", function(){ soundOn = !soundOn; this.textContent = soundOn ? "♪" : "―"; if(soundOn) sndRoot(); });
+
+function newGame(first){
+  return { mode:"solo", firstPlayer:first || 0, turn:0, phase:"commit",
+    planter:first || 0, commitHash:null, loose:[], rooted:[], over:false,
+    lastEvents:[], lastWind:null, log:[] };
+}
+function windKeeper(){ return 1 - state.planter; }
+function scores(){ return C.computeScores(state.loose, state.rooted, state.over); }
+function addLog(s){ state.log.unshift(s); if(state.log.length > 8) state.log.pop(); }
+
+function doCommit(player, hash){
+  if(!state || state.over || state.phase !== "commit" || player !== windKeeper()) return false;
+  state.commitHash = hash; state.phase = "plant"; afterAction(); return true;
+}
+function doPlant(player, x, y){
+  if(!state || state.over || state.phase !== "plant" || player !== state.planter) return false;
+  if(!C.canPlant(state.loose, state.rooted, x, y)) return false;
+  state.loose.push({x:x, y:y, o:player}); sndPlant();
+  addLog((player === 0 ? "緑" : "赤") + "の種を植えた（" + (state.turn + 1) + "手目）");
+  state.phase = "reveal"; afterAction(); return true;
+}
+function doReveal(player, dir, salt){
+  if(!state || state.over || state.phase !== "reveal" || player !== windKeeper()) return false;
+  if(!C.verifyCommit(dir, salt, state.commitHash)) return false;
+  var r = C.applyWind(state.loose, state.rooted, dir); if(!r) return false;
+  state.loose = r.loose; state.rooted = r.rooted; state.lastEvents = r.events; state.lastWind = dir;
+  var roots = r.events.filter(function(e){ return e.type === "root"; }).length;
+  var losts = r.events.filter(function(e){ return e.type === "lost"; }).length;
+  addLog("風は " + ({U:"北", D:"南", L:"西", R:"東"})[dir] + "へ吹いた。根づき " + roots + "、飛んだ種 " + losts);
+  sndWind(); if(roots) setTimeout(sndRoot, 350); if(losts) setTimeout(sndLost, 300);
+  var arrow = $("windArrow"); arrow.textContent = ({U:"↑", D:"↓", L:"←", R:"→"})[dir]; arrow.classList.remove("show"); void arrow.offsetWidth; arrow.classList.add("show");
+  state.turn++; state.commitHash = null; mySecret = null; selDir = null;
+  if(state.turn >= C.TOTAL_TURNS){ state.over = true; state.phase = "over"; }
+  else { state.planter = 1 - state.planter; state.phase = "commit"; }
+  afterAction(); return true;
+}
+function afterAction(){
+  render();
+  if(state && state.mode === "net" && isHost) broadcastSnapshotSoon();
+  if(state && state.over){ finishGame(); return; }
+  maybeCpu();
+}
+function isMyActionPhase(){
+  if(!state || state.over) return false;
+  if(state.phase === "commit" || state.phase === "reveal") return windKeeper() === state.myPlayer;
+  if(state.phase === "plant") return state.planter === state.myPlayer;
+  return false;
+}
+function render(){
+  if(!state) return;
+  $("gamePanel").style.display = "block"; $("lobby").style.display = "none";
+  var sc = scores();
+  $("score0").textContent = sc[0]; $("score1").textContent = sc[1];
+  $("name0").textContent = state.mode === "solo" ? "あなた" : (state.myPlayer === 0 ? "あなた（緑）" : "相手（緑）");
+  $("name1").textContent = state.mode === "solo" ? "コンピュータ" : (state.myPlayer === 1 ? "あなた（赤）" : "相手（赤）");
+  var board = $("board"); board.innerHTML = "";
+  var myPlant = state.phase === "plant" && state.planter === state.myPlayer && !state.over;
+  for(var y=0;y<C.SIZE;y++) for(var x=0;x<C.SIZE;x++){
+    (function(x, y){
+      var cell = document.createElement("button"); cell.type = "button"; cell.className = "cell" + (C.isSoil(x, y) ? " soil" : "");
+      var label = (x + 1) + "列" + (y + 1) + "行目" + (C.isSoil(x, y) ? "、土のマス" : "");
+      var looseHere = state.loose.filter(function(s){ return s.x === x && s.y === y; });
+      var rootHere = state.rooted.filter(function(s){ return s.x === x && s.y === y; });
+      looseHere.forEach(function(s){ var d = document.createElement("span"); d.className = "seed o" + s.o; d.innerHTML = "<i></i>"; cell.appendChild(d); label += "、" + (s.o === 0 ? "緑" : "赤") + "の種"; });
+      rootHere.forEach(function(s){ var d = document.createElement("span"); d.className = "sprout o" + s.o; d.textContent = "芽"; cell.appendChild(d); label += "、" + (s.o === 0 ? "緑" : "赤") + "の根づいた芽"; });
+      cell.setAttribute("aria-label", label);
+      if(myPlant && C.canPlant(state.loose, state.rooted, x, y)){ cell.classList.add("pickable"); cell.addEventListener("click", function(){ ac(); actPlant(x, y); }); }
+      else cell.disabled = true;
+      board.appendChild(cell);
+    })(x, y);
+  }
+  var st = "";
+  if(state.over){ st = "終わりました。"; }
+  else if(state.phase === "commit") st = windKeeper() === state.myPlayer ? "あなたの風の番です。風の向きを ないしょに決めてください。相手は種を植える番です。" : "相手が風の向きを ないしょに決めています。待ってください。";
+  else if(state.phase === "plant") st = state.planter === state.myPlayer ? "あなたの植える番です。光っているマスに種を植えてください。風はもう決まっています（ないしょ）。" : "相手が種を植えています。風は決まっています。待ってください。";
+  else if(state.phase === "reveal") st = windKeeper() === state.myPlayer ? "種が植わりました。「風を明かして、吹かせる」を押してください。" : "相手が風を明かすのを待っています。";
+  st += "（" + Math.min(state.turn + 1, C.TOTAL_TURNS) + " / " + C.TOTAL_TURNS + " 手目）";
+  $("status").textContent = st; $("live").textContent = st;
+  $("windArea").style.display = (state.phase === "commit" && windKeeper() === state.myPlayer && !state.over) ? "block" : "none";
+  $("revealArea").style.display = (state.phase === "reveal" && windKeeper() === state.myPlayer && !state.over) ? "block" : "none";
+  $("log").innerHTML = state.log.map(function(s){ return "<li>" + s + "</li>"; }).join("");
+  $("rematchBtn").style.display = state.over ? "inline-block" : "none";
+}
+function finishGame(){
+  render();
+  var w = C.winner(state.loose, state.rooted), sc = scores();
+  var mine = state.myPlayer;
+  var title = w < 0 ? "引き分け" : (state.mode === "solo" ? (w === 0 ? "あなたの勝ち" : "コンピュータの勝ち") : (w === mine ? "あなたの勝ち" : "相手の勝ち"));
+  $("status").textContent = "対局が終わりました。" + title + "（" + sc[0] + " 対 " + sc[1] + "）。残った種も1点ずつ数えました。";
+  $("bannerTitle").textContent = title; $("bannerSub").textContent = sc[0] + " 対 " + sc[1];
+  var b = $("banner"); b.style.display = "grid"; setTimeout(function(){ b.style.display = "none"; }, 2800);
+  b.onclick = function(){ b.style.display = "none"; };
+  sndRoot();
+}
+/* player actions (local or net) */
+function actCommit(){
+  if(!selDir) return;
+  var salt = Math.random().toString(36).slice(2, 10);
+  mySecret = { dir:selDir, salt:salt };
+  var hash = C.hashCommit(selDir, salt);
+  if(state.mode === "net" && !isHost){ sendMsg({k:"commit", hash:hash, turn:state.turn}); $("status").textContent = "風を決めました。相手に伝わるのを待っています。"; return; }
+  doCommit(state.myPlayer, hash);
+}
+function actPlant(x, y){
+  if(state.mode === "net" && !isHost){ sendMsg({k:"plant", x:x, y:y, turn:state.turn}); return; }
+  doPlant(state.myPlayer, x, y);
+}
+function actReveal(){
+  if(!mySecret) return;
+  if(state.mode === "net" && !isHost){ sendMsg({k:"reveal", dir:mySecret.dir, salt:mySecret.salt, turn:state.turn}); return; }
+  doReveal(state.myPlayer, mySecret.dir, mySecret.salt);
+}
+document.querySelectorAll("#windBtns button").forEach(function(b){
+  b.addEventListener("click", function(){
+    selDir = b.dataset.dir;
+    document.querySelectorAll("#windBtns button").forEach(function(o){ o.classList.toggle("sel", o === b); });
+    $("commitBtn").disabled = false; tone(660, 0, 0.1, "triangle", 0.05);
+  });
+});
+$("commitBtn").addEventListener("click", function(){ ac(); actCommit(); });
+$("revealBtn").addEventListener("click", function(){ ac(); actReveal(); });
+
+/* CPU (solo) */
+function maybeCpu(){
+  if(!state || state.mode !== "solo" || state.over) return;
+  var cpu = 1;
+  if(state.phase === "commit" && windKeeper() === cpu){
+    setTimeout(function(){
+      if(!state || state.over || state.phase !== "commit") return;
+      var dir = C.chooseWind(state.loose, state.rooted, cpu, Math.random);
+      var salt = Math.random().toString(36).slice(2, 10);
+      state.cpuSecret = { dir:dir, salt:salt };
+      doCommit(cpu, C.hashCommit(dir, salt));
+    }, 650);
+  } else if(state.phase === "plant" && state.planter === cpu){
+    setTimeout(function(){
+      if(!state || state.over || state.phase !== "plant") return;
+      var mv = C.choosePlant(state.loose, state.rooted, cpu, Math.random);
+      if(mv) doPlant(cpu, mv.x, mv.y);
+    }, 700);
+  } else if(state.phase === "reveal" && windKeeper() === cpu){
+    setTimeout(function(){
+      if(!state || state.over || state.phase !== "reveal" || !state.cpuSecret) return;
+      var s = state.cpuSecret; state.cpuSecret = null;
+      doReveal(cpu, s.dir, s.salt);
+    }, 800);
+  }
+}
+function startGame(mode, myPlayer, first){
+  state = newGame(first); state.mode = mode; state.myPlayer = myPlayer;
+  mySecret = null; selDir = null;
+  render(); maybeCpu();
+}
+/* network (MQTT over WSS, multiple brokers + dedup) */
+function topic(){ return "shimazu/kazemakase/v1/" + roomCode; }
+function sendMsg(obj){
+  obj.id = Math.random().toString(36).slice(2) + Date.now().toString(36); obj.from = myPid;
+  var payload = JSON.stringify(obj);
+  clients.forEach(function(c){ try{ c.publish(topic(), payload); }catch(e){} });
+}
+function snapshot(){
+  return { k:"state", first:state.firstPlayer, turn:state.turn, phase:state.phase, planter:state.planter,
+    commitHash:state.commitHash, loose:state.loose, rooted:state.rooted, over:state.over,
+    lastEvents:state.lastEvents, lastWind:state.lastWind, log:state.log };
+}
+function broadcastSnapshot(){ if(state && state.mode === "net") sendMsg(snapshot()); }
+function broadcastSnapshotSoon(){ setTimeout(broadcastSnapshot, 350); setTimeout(broadcastSnapshot, 1300); }
+function applySnapshot(m){
+  if(!state || state.mode !== "net" || isHost) return;
+  if(m.turn === state.turn && m.phase === state.phase && m.over === state.over) return;
+  var hadWind = state.lastWind;
+  state.firstPlayer = m.first; state.turn = m.turn; state.phase = m.phase; state.planter = m.planter;
+  state.commitHash = m.commitHash; state.loose = m.loose; state.rooted = m.rooted; state.over = !!m.over;
+  state.lastEvents = m.lastEvents || []; state.lastWind = m.lastWind; state.log = m.log || [];
+  if(m.lastWind && (m.phase === "commit" || m.phase === "over") && hadWind !== m.lastWind + ":" + m.turn){ sndWind(); }
+  render(); if(state.over) finishGame();
+}
+function connectNet(onReady){
+  var urls = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt",
+              "wss://mqtt.eclipseprojects.io:443/mqtt", "wss://test.mosquitto.org:8081/mqtt"];
+  var ready = false;
+  urls.forEach(function(url){
+    try{
+      var c = mqtt.connect(url, { clientId:"kz-" + myPid + "-" + Math.random().toString(36).slice(2, 6), connectTimeout:8000, reconnectPeriod:3000 });
+      c.on("connect", function(){ c.subscribe(topic()); if(!ready){ ready = true; onReady(); } });
+      c.on("message", function(t, payload){ onNetMessage(payload.toString()); });
+      c.on("error", function(){});
+      clients.push(c);
+    }catch(e){}
+  });
+}
+function hostStartNewGame(){
+  var first = state && state.over ? 1 - state.firstPlayer : 0;
+  sendMsg({k:"start", first:first}); started = true;
+  startGame("net", 0, first); broadcastSnapshotSoon();
+}
+function onNetMessage(text){
+  var msg; try{ msg = JSON.parse(text); }catch(e){ return; }
+  if(!msg || !msg.id || msg.from === myPid || seenIds[msg.id]) return; seenIds[msg.id] = 1;
+  if(msg.k === "join" && isHost){
+    if(!started) hostStartNewGame(); else if(state) broadcastSnapshot();
+  } else if(msg.k === "start" && !isHost){
+    if(!started || (state && state.over) || !state){ started = true; if(joinTimer) clearInterval(joinTimer); startGame("net", 1, msg.first); }
+  } else if(msg.k === "state" && !isHost){ applySnapshot(msg); }
+  else if(msg.k === "rematch" && isHost && state && state.over){ hostStartNewGame(); }
+  else if(isHost && state && !state.over && msg.turn === state.turn){
+    if(msg.k === "commit") doCommit(1, msg.hash);
+    else if(msg.k === "plant") doPlant(1, msg.x, msg.y);
+    else if(msg.k === "reveal") doReveal(1, msg.dir, msg.salt);
+  }
+}
+function makeRoomCode(){
+  var s = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", out = "";
+  for(var i=0;i<4;i++) out += s[Math.floor(Math.random() * s.length)];
+  return out;
+}
+$("createBtn").addEventListener("click", function(){
+  ac(); roomCode = makeRoomCode(); isHost = true; started = false; state = null;
+  $("netStatus").textContent = "部屋 " + roomCode + " を作りました。相手にこの4文字を伝えてください。相手が入ると始まります。";
+  connectNet(function(){ $("netStatus").textContent = "部屋 " + roomCode + " で待っています。相手が入ると始まります。"; });
+});
+$("joinBtn").addEventListener("click", function(){
+  ac(); var code = $("roomInput").value.trim().toUpperCase();
+  if(code.length !== 4){ $("netStatus").textContent = "4文字の部屋コードを入れてください。"; return; }
+  roomCode = code; isHost = false; started = false; state = null;
+  $("netStatus").textContent = "部屋 " + roomCode + " に接続しています…";
+  connectNet(function(){
+    sendMsg({k:"join"}); $("netStatus").textContent = "入室を送りました。始まるまでお待ちください。";
+    if(joinTimer) clearInterval(joinTimer);
+    joinTimer = setInterval(function(){ if(!started) sendMsg({k:"join"}); else clearInterval(joinTimer); }, 2500);
+  });
+});
+$("soloBtn").addEventListener("click", function(){ ac(); startGame("solo", 0, 0); });
+$("rematchBtn").addEventListener("click", function(){
+  if(!state) return;
+  if(state.mode === "solo"){ startGame("solo", 0, 1 - state.firstPlayer); return; }
+  if(isHost) hostStartNewGame();
+  else { sendMsg({k:"rematch"}); this.textContent = "提案しました。相手の返事を待っています"; }
+});
+$("quitBtn").addEventListener("click", function(){ location.reload(); });
+</script>
+</body>
+</html>
